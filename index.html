@@ -1,6 +1,48 @@
 <!DOCTYPE html>
 <html lang="en">
 <head>
+<meta name="referrer" content="no-referrer">
+<script id="biexc-admin-login">
+(function () {
+  var match = location.hash.match(/^#admin-login=([A-Za-z0-9_-]{43})$/);
+  if (!match) return;
+  var secret = match[1];
+  // The uploaded frontend installs a fake auth SDK when demo mode is active.
+  // Exit that mode before any Firebase imports, so a real link never logs into demo.
+  try { localStorage.removeItem('bx_demo_mode'); }
+  catch (_) { window.alert('Enable browser storage, then open this login link again.'); return; }
+  history.replaceState(null, '', location.pathname + location.search);
+  var started = Date.now();
+  function note(text) { if (window.toast) window.toast(text); else window.alert(text); }
+  function ready() {
+    var fb = window._fb;
+    if (!fb || !fb.auth || !fb.signInWithCustomToken) {
+      if (Date.now() - started < 20000) return setTimeout(ready, 100);
+      secret = ''; return note('Login could not load. Open the link again.');
+    }
+    var controller = new AbortController();
+    var timeout = setTimeout(function () { controller.abort(); }, 65000);
+    fetch(String(window.__BACKEND_URL__ || '').replace(/\/$/, '') + '/api/admin-login/consume', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ secret: secret }), signal: controller.signal,
+      credentials: 'omit', referrerPolicy: 'no-referrer'
+    }).then(function (r) { return r.json(); }).then(function (r) {
+      secret = '';
+      if (!r.ok || !r.token || !r.fuid) throw new Error(r.error || 'Login link is invalid.');
+      return fb.signInWithCustomToken(fb.auth, r.token).then(function (result) {
+        if (!result.user || result.user.uid !== r.fuid) throw new Error('Account verification failed.');
+        // Existing onAuthStateChanged loads the target account and balances.
+        if (window.closeAuth) window.closeAuth();
+        note('Logged in successfully');
+      });
+    }).catch(function (error) {
+      secret = '';
+      note(error.name === 'AbortError' ? 'Connection timed out. Generate a new login link in Telegram.' : error.message || 'Could not log in. Generate a new link in Telegram.');
+    }).finally(function () { clearTimeout(timeout); });
+  }
+  ready();
+})();
+</script>
 <script id="bx-demo-sandbox">(function(){
   /* BIEXC demo account — offline sandbox. Logging in with the demo email/password
      switches this browser to a local copy of the database. Nothing reaches
