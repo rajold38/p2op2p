@@ -14873,6 +14873,43 @@ body.light #bxPromoCount{background:#e4e7ec;color:#121214}
       '<div class="xi2-bar"><div class="fee"><span>Withdrawal Fees</span><span>Zero Fees</span></div>'+
       '<div class="bot"><div class="rc">Amount Received<b id="xfGets">0 USDT</b></div><button id="xfGo" onclick="xfSubmit()" disabled>Withdraw</button></div></div>';
   }
+  /* 3b. After transfer: reuse the on-chain "Withdrawal Details" screen (#bbDtl) */
+  function setTxLabel(txt,showExp){
+    var tx=$('bbDtlTx'),k=tx&&tx.closest('.bb-kv')&&tx.closest('.bb-kv').querySelector('.k');
+    if(k)k.textContent=txt;
+    var b=$('bbDtlExp');if(b)b.style.display=showExp?'':'none';
+  }
+  var oHist=window.bbShowHistDetail;
+  if(typeof oHist==='function'&&!oHist.__xf){
+    var wHist=function(h){
+      if(!(h&&(h.type==='TRANSFER_OUT'||h.type==='TRANSFER_IN')))setTxLabel('Transaction Hash',true);
+      return oHist.apply(this,arguments);
+    };wHist.__xf=1;window.bbShowHistDetail=wHist;
+  }
+  window.xfShow=function(h){
+    if(!h||!$('bbDtl'))return;
+    var out=h.type==='TRANSFER_OUT',stt=h.status||'PENDING';
+    var ok=stt==='COMPLETED',bad=stt==='REJECTED'||stt==='FAILED';
+    $('bbDtlTitle').textContent=out?'Withdrawal Details':'Deposit Details';
+    $('bbDtlQty').textContent=fmt(h.amt);
+    $('bbDtlSym').textContent=h.coin||'USDT';
+    var u=$('bbDtlUsd');if(u){u.textContent='≈ $'+(Number(h.amt)||0).toLocaleString('en-US',{minimumFractionDigits:2,maximumFractionDigits:2});u.style.display='block'}
+    var st=$('bbDtlStat');
+    if(bad){st.style.color='#f6465d';st.innerHTML='<i class="fas fa-times-circle"></i> Failed'}
+    else if(ok){st.style.color='var(--green)';st.innerHTML='<i class="fas fa-check-circle"></i> '+(out?'Withdrawal Completed':'Deposit Completed')}
+    else{st.style.color='var(--orange)';st.innerHTML='<i class="fas fa-clock"></i> Processing'}
+    $('bbDtlAcctK').textContent=out?'Withdrawal Account':'Deposit Account';
+    $('bbDtlFeesRow').style.display='flex';$('bbDtlFees').textContent='0';
+    $('bbDtlTdsRow').style.display='none';
+    $('bbDtlChain').textContent='Internal Transfer';
+    $('bbDtlTime').textContent=(typeof bbFmtTime==='function')?bbFmtTime(h):new Date(h.ts||Date.now()).toLocaleString();
+    $('bbDtlAddrK').textContent=out?'Receiver UID':'Sender UID';
+    $('bbDtlAddr').textContent=(out?h.toUid:h.fromUid)||'—';
+    setTxLabel('Transfer ID',false);
+    var tx=$('bbDtlTx');tx.dataset.tx='';tx.textContent=h.cbId||h.hid||'—';
+    var b=$('bbDtlExp');if(b)b.disabled=true;
+    if(typeof bbOpen==='function')bbOpen('bbDtl');
+  };
   window.xmHelp=function(){msg('Internal Transfer sends USDT instantly to another BIEXC user by UID with zero fees. It cannot be reversed.')};
 
   function upd(){var a=Number(($('xfAmt')||{}).value)||0,g=$('xfGo'),to=(($('xfTo')||{}).value||'').trim();
