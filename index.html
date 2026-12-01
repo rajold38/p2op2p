@@ -5895,6 +5895,7 @@ function renderTxHistory(){
   const list = document.getElementById('bbTxHList'); if(!list) return;
   let items = _txhItems();
   if(_txhTab === 'INAPP') items = items.filter(h=> h.type==='TRANSFER_OUT'||h.type==='TRANSFER_IN');
+  else if(_txhTab === 'WITHDRAW') items = items.filter(h=> h.type==='WITHDRAW'||h.type==='TRANSFER_OUT'||h.type==='TRANSFER_IN');
   else if(_txhTab !== 'ALL') items = items.filter(h=> h.type===_txhTab);
   const fromV = (document.getElementById('txhFrom')||{}).value || '';
   const toV = (document.getElementById('txhTo')||{}).value || '';
@@ -14771,6 +14772,163 @@ body.light #bxPromoCount{background:#e4e7ec;color:#121214}
   // Re-apply after other scripts that wrap openWithdraw on load.
   function keep(){if(!window.openWithdraw||!window.openWithdraw.__xf){var w=function(){if(typeof needLogin==='function'&&!needLogin())return;xfOpenChooser()};w.__xf=1;w.__kx=1;window.openWithdraw=w}}
   keep();window.addEventListener('load',function(){keep();setTimeout(keep,3000)});
+})();
+</script>
+
+<!-- ============ v2: Withdraw → coin → method sheet, Bybit-style Internal Transfer, combined history, transfer emails ============ -->
+<style>
+#xmBg{position:fixed;inset:0;background:rgba(0,0,0,.65);z-index:99990;display:none}#xmBg.show{display:block}
+#xmSheet{position:fixed;left:0;right:0;bottom:0;z-index:99991;background:var(--card,#17181c);border-radius:20px 20px 0 0;padding:22px 18px 30px;transform:translateY(105%);transition:transform .25s ease;max-width:430px;margin:0 auto;color:var(--text,#fff)}
+#xmSheet.show{transform:none}
+#xmSheet .hd{display:flex;justify-content:space-between;align-items:center;font-size:18px;font-weight:800;margin-bottom:22px}
+#xmSheet .hd i{font-size:20px;cursor:pointer;color:var(--text2,#ddd)}
+.xm-opt{display:flex;align-items:center;justify-content:space-between;gap:12px;background:var(--bg3,#23252b);border-radius:14px;padding:18px 16px;margin-bottom:12px;cursor:pointer}
+.xm-opt:active{background:var(--bg4,#2b2e35)}.xm-opt.off{opacity:.45}
+.xm-opt .t{font-size:16px;font-weight:700}.xm-opt .d{font-size:13px;color:var(--text2,#8b8e96);margin-top:5px}
+#xfSend .bb-body{padding-bottom:150px}
+.xi2-tabs{display:flex;gap:6px;padding:14px 16px 10px}
+.xi2-tabs span{padding:8px 14px;border-radius:20px;font-size:14px;font-weight:600;color:var(--text2,#8b8e96);cursor:pointer}
+.xi2-tabs span.on{background:var(--bg3,#23252b);color:var(--text,#fff)}
+.xi2-box{display:flex;align-items:center;gap:10px;background:var(--bg3,#1b1c20);border-radius:12px;margin:0 16px;padding:0 14px;min-height:52px}
+.xi2-box input{flex:1;min-width:0;background:transparent;border:0;outline:none;color:var(--text,#fff)!important;font-size:15px;font-family:inherit;padding:15px 0}
+.xi2-box input::placeholder{color:var(--text2,#55585f)!important;opacity:.7}
+.xi2-box .u{font-weight:700;font-size:14px}.xi2-box .mx{color:var(--orange,#f7a600);font-weight:800;font-size:15px;cursor:pointer;background:none;border:0}
+.xi2-box .ic{color:var(--text2,#bbb);font-size:17px;cursor:pointer;background:none;border:0}
+.xi2-lbl{font-size:15px;font-weight:700;padding:20px 16px 10px}
+.xi2-rcp{font-size:12px;padding:6px 18px 0;min-height:16px}
+.xi2-acc{padding:14px 16px 0}
+.xi2-acc .r{display:flex;justify-content:space-between;align-items:center;font-size:14px;padding:7px 0}
+.xi2-acc .r b{font-size:15px}
+.xi2-chk{display:inline-flex;align-items:center;gap:10px}
+.xi2-chk i{width:20px;height:20px;border-radius:5px;background:var(--text,#fff);color:var(--bg,#000);display:inline-flex;align-items:center;justify-content:center;font-size:11px}
+.xi2-chk.off i{background:transparent;border:1.5px solid var(--text3,#44474e);color:transparent}.xi2-chk.off{color:var(--text3,#55585f)}
+.xi2-note{padding:22px 16px 0;font-size:13px;color:var(--text2,#8b8e96)}
+.xi2-note .r{display:flex;justify-content:space-between;margin-top:8px}.xi2-note .r b{color:var(--text,#fff)}
+.xi2-help{display:block;padding:16px 16px 0;color:var(--orange,#f7a600);font-size:13px;font-weight:600;cursor:pointer}
+.xi2-bar{position:absolute;left:0;right:0;bottom:0;background:var(--bg,#000);padding:12px 16px 22px;border-top:1px solid var(--border,#15161a)}
+.xi2-bar .fee{display:flex;justify-content:space-between;align-items:center;color:var(--text2,#8b8e96);font-size:14px;margin-bottom:12px}
+.xi2-bar .fee span:last-child{background:var(--bg3,#23252b);color:var(--text,#fff);font-weight:700;border-radius:14px;padding:4px 11px;font-size:13px}
+.xi2-bar .bot{display:flex;justify-content:space-between;align-items:center;gap:14px}
+.xi2-bar .rc{color:var(--text2,#8b8e96);font-size:14px}.xi2-bar .rc b{display:block;color:var(--text,#fff);font-size:18px;margin-top:3px}
+.xi2-bar button{flex:0 0 52%;border:0;border-radius:28px;padding:15px;font-size:16px;font-weight:800;background:var(--orange,#f7a600);color:#111;cursor:pointer}
+.xi2-bar button:disabled{background:#6b4a10;color:#2a1d05}
+</style>
+<div id="xmBg" onclick="xmClose()"></div>
+<div id="xmSheet" role="dialog" aria-label="Withdraw">
+  <div class="hd"><span>Withdraw</span><i class="fas fa-times" onclick="xmClose()" aria-label="Close"></i></div>
+  <div class="xm-opt" onclick="xmPick('chain')"><div><div class="t">On-Chain</div><div class="d">Withdrawal to an on-chain address</div></div><i class="fas fa-arrow-right"></i></div>
+  <div class="xm-opt" id="xmIn" onclick="xmPick('inapp')"><div><div class="t">Internal Transfer</div><div class="d" id="xmInD">Withdraw via BIEXC UID — 0 fee</div></div><i class="fas fa-arrow-right"></i></div>
+</div>
+<script>
+(function(){
+  function $(i){return document.getElementById(i)}
+  function msg(m){try{window.toast(m)}catch(e){alert(m)}}
+  function fb(){return window._fb}
+  function cu(){var f=fb();return f&&f.auth&&f.auth.currentUser}
+  function fmt(n){n=Number(n)||0;return n.toLocaleString('en-US',{maximumFractionDigits:6})}
+  var IN_COINS={USDT:1};
+  var pendingSym=null;
+
+  /* 1. Withdraw button → straight to coin list */
+  function wd(){if(typeof needLogin==='function'&&!needLogin())return;if(typeof bbStartWithdraw==='function')bbStartWithdraw()}
+  wd.__xf=1;wd.__kx=1;wd.__xm=1;
+  function keep(){if(!window.openWithdraw||!window.openWithdraw.__xm)window.openWithdraw=wd}
+  keep();window.addEventListener('load',function(){keep();setTimeout(keep,1500);setTimeout(keep,4000)});
+  window.xfOpenChooser=wd;
+
+  /* 2. Coin picked in withdraw mode → 2-option sheet */
+  var origPick=window.bbPickCoin;
+  window.bbPickCoin=function(sym){
+    if(typeof _bbMode==='undefined'||_bbMode!=='WITHDRAW')return origPick(sym);
+    pendingSym=sym;var ok=!!IN_COINS[String(sym).toUpperCase()];
+    $('xmIn').classList.toggle('off',!ok);
+    $('xmInD').textContent=ok?'Withdraw via BIEXC UID — 0 fee':'Available for USDT only';
+    $('xmBg').classList.add('show');$('xmSheet').classList.add('show');
+  };
+  window.xmClose=function(){$('xmBg').classList.remove('show');$('xmSheet').classList.remove('show')};
+  window.xmPick=function(k){
+    var sym=pendingSym;if(!sym)return;
+    if(k==='chain'){xmClose();return origPick(sym)}
+    if(!IN_COINS[String(sym).toUpperCase()])return msg('Internal Transfer is available for USDT only');
+    xmClose();window.xfOpenSend();
+  };
+
+  /* 3. Bybit-style Internal Transfer screen (same IDs, same send logic) */
+  var s=$('xfSend');
+  if(s){
+    s.innerHTML='<div class="bb-hdr"><button class="bb-back" onclick="bbClose(\'xfSend\')" aria-label="Back"><i class="fas fa-arrow-left"></i></button><div class="bb-ttl">USDT-Internal Transfer</div>'+
+      '<span style="flex:1"></span><div style="display:flex;gap:14px"><button class="bb-back" onclick="xmHelp()" aria-label="Help"><i class="far fa-circle-question"></i></button><button class="bb-back" onclick="xfOpenHist()" aria-label="History"><i class="far fa-file-lines"></i></button></div></div>'+
+      '<div class="bb-body">'+
+      '<div class="xi2-tabs" id="xi2Tabs"><span data-k="EMAIL">Email</span><span data-k="MOBILE">Mobile</span><span data-k="UID" class="on">UID</span></div>'+
+      '<div class="xi2-box"><input id="xfTo" placeholder="Please enter BIEXC UID" autocomplete="off" autocapitalize="characters" oninput="xfToChanged()"><button class="ic" onclick="xfPaste()" aria-label="Paste"><i class="far fa-clipboard"></i></button></div>'+
+      '<div class="xi2-rcp" id="xfRcp"></div><div class="xi2-rcp" id="xfMyUid" style="color:var(--text2,#55585f);padding-top:2px"></div>'+
+      '<div class="xi2-lbl">Amount</div>'+
+      '<div class="xi2-box"><input id="xfAmt" type="number" step="any" inputmode="decimal" placeholder="Min. Withdrawal Amount: 1" oninput="xfCalc()"><span class="u">USDT</span><button class="mx" onclick="xfMax()">Max</button></div>'+
+      '<div class="xi2-acc"><div class="r"><span style="font-weight:700">Select account (1) <i class="fas fa-caret-up"></i></span><b id="xi2Tot">0</b></div>'+
+      '<div class="r"><span class="xi2-chk"><i class="fas fa-check"></i>Funding</span><b id="xfAvail">0</b></div></div>'+
+      '<div class="xi2-lbl">Note <span style="color:var(--text2,#55585f);font-weight:500;font-size:13px">(optional)</span></div>'+
+      '<div class="xi2-box"><input id="xfNote" maxlength="80" placeholder="Add a note for the receiver"></div>'+
+      '<div class="xi2-note">Note:<div class="r"><span>Arrival</span><b>Instant</b></div><div class="r"><span>Reversible</span><b>No — double-check the UID</b></div></div>'+
+      '<span class="xi2-help" onclick="xmHelp()">Need help? Please visit our Help Center.</span>'+
+      '</div>'+
+      '<div class="xi2-bar"><div class="fee"><span>Withdrawal Fees</span><span>Zero Fees</span></div>'+
+      '<div class="bot"><div class="rc">Amount Received<b id="xfGets">0 USDT</b></div><button id="xfGo" onclick="xfSubmit()" disabled>Withdraw</button></div></div>';
+  }
+  document.addEventListener('click',function(e){var t=e.target.closest('#xi2Tabs span');if(!t)return;
+    if(t.dataset.k!=='UID')return msg((t.dataset.k==='EMAIL'?'Email':'Mobile')+' transfer coming soon — please use the receiver\'s UID');});
+  window.xmHelp=function(){msg('Internal Transfer sends USDT instantly to another BIEXC user by UID with zero fees. It cannot be reversed.')};
+
+  function upd(){var a=Number(($('xfAmt')||{}).value)||0,g=$('xfGo'),to=(($('xfTo')||{}).value||'').trim();
+    if(g&&g.textContent!=='Sending…')g.disabled=!(a>=1&&to.length>=4);
+    var av=$('xfAvail'),tt=$('xi2Tot');if(av&&tt)tt.textContent=av.textContent;}
+  var oCalc=window.xfCalc;window.xfCalc=function(){oCalc&&oCalc();upd()};
+  var oTo=window.xfToChanged;window.xfToChanged=function(){oTo&&oTo();upd()};
+  var oSub=window.xfSubmit;window.xfSubmit=async function(){try{await oSub()}finally{var g=$('xfGo');if(g)g.textContent='Withdraw';upd()}};
+  var oOpen=window.xfOpenSend;window.xfOpenSend=async function(){await oOpen();upd();setTimeout(upd,600)};
+
+  /* 4. Mail helpers */
+  function mail(subject,message,amount,status){
+    var u=cu();if(!u||!u.email)return;
+    var base=String(window.__BACKEND_URL__||'').replace(/\/$/,'');
+    Promise.resolve(u.getIdToken?u.getIdToken():'').then(function(tok){
+      return fetch(base+'/api/send-mail',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({
+        to_email:u.email,to_name:u.displayName||'User',subject:subject,message:message,amount:amount,status:status,uid:window.userUID||'',idToken:tok})});
+    }).catch(function(e){console.warn('Transfer mail failed',e)});
+  }
+  function seen(){try{return JSON.parse(localStorage.getItem('bx_xf_mailed')||'{}')}catch(e){return{}}}
+  function mark(id){var o=seen();o[id]=Date.now();var k=Object.keys(o);if(k.length>300)k.sort(function(a,b){return o[a]-o[b]}).slice(0,k.length-300).forEach(function(x){delete o[x]});try{localStorage.setItem('bx_xf_mailed',JSON.stringify(o))}catch(e){}}
+  function mailRow(h){
+    var id=h.hid||h.cbId;if(!id||seen()[id])return;var st=h.status||'PENDING';
+    if(h.type==='TRANSFER_OUT'){
+      if(st==='PENDING')return;mark(id);
+      var ok=st==='COMPLETED';
+      mail(ok?'✅ Internal transfer of '+fmt(h.amt)+' USDT sent':'❌ Internal transfer of '+fmt(h.amt)+' USDT failed',
+        (ok?'You sent ':'Your transfer of ')+fmt(h.amt)+' USDT '+(ok?'':'')+'to BIEXC UID '+(h.toUid||'')+(ok?' via Internal Transfer. Fee: 0 USDT.':' could not be completed. '+(h.reason||'No funds were deducted.'))+(h.note?' Note: '+h.note:'')+' Transfer ID: '+(h.cbId||id)+'. Time: '+new Date(h.ts||Date.now()).toLocaleString('en-IN'),
+        fmt(h.amt)+' USDT',ok?'COMPLETED':'FAILED');
+    }else if(h.type==='TRANSFER_IN'&&st==='COMPLETED'){
+      mark(id);
+      mail('💰 You received '+fmt(h.amt)+' USDT','You received '+fmt(h.amt)+' USDT from BIEXC UID '+(h.fromUid||'')+' via Internal Transfer.'+(h.note?' Note: '+h.note:'')+' Time: '+new Date(h.ts||Date.now()).toLocaleString('en-IN'),fmt(h.amt)+' USDT','COMPLETED');
+    }
+  }
+  var watching=null;
+  function watch(){
+    var f=fb(),u=cu();if(!f||!u||!f.onValue){return}
+    if(watching===u.uid)return;watching=u.uid;var first=true;
+    f.onValue(f.ref(f.db,'users/'+u.uid+'/history'),function(snap){var v=snap.val()||{};
+      Object.values(v).forEach(function(h){if(!h||(h.type!=='TRANSFER_OUT'&&h.type!=='TRANSFER_IN'))return;
+        var fresh=(Date.now()-(h.resolvedAt||h.ts||0))<15*60000;
+        if(first&&!fresh){var id=h.hid||h.cbId;if(id&&!seen()[id]&&h.status&&h.status!=='PENDING')mark(id);return}
+        mailRow(h)});first=false});
+  }
+  setInterval(watch,3000);
+
+  /* 5. Combined history: withdrawals + in-app transfers together */
+  window.xfOpenHist=async function(){
+    if(typeof openHistorySheet!=='function')return;
+    await openHistorySheet();
+    var t=document.querySelector('#bbTxHTabs span[data-x="WITHDRAW"]');if(t)t.click();
+  };
+  var wt=document.querySelector('#bbTxHTabs span[data-x="WITHDRAW"]');if(wt)wt.textContent='Withdraw & Transfer';
 })();
 </script>
 
