@@ -2247,6 +2247,7 @@ body.light #sc-earn .ern-sh-btns .can{border-color:#d8dde3;color:#0b0e11;}
       <span class="active" data-x="ALL">All</span>
       <span data-x="DEPOSIT">Deposit</span>
       <span data-x="WITHDRAW">Withdrawal</span>
+      <span data-x="INAPP">In-App</span>
     </div>
     <div class="txh-filters">
       <div class="txh-frow">
@@ -3492,7 +3493,7 @@ function bbRenderHist(){
   }
   if(_bbHistTab!=='ALL'){
     if(_bbHistTab==='P2P') items = items.filter(h=> h.type==='BUY'||h.type==='SELL'||(h.type||'').includes('P2P')||(h.type||'').includes('CANCEL'));
-    else if(_bbHistTab==='TRANSFER') items = items.filter(h=>h.type==='TRANSFER');
+    else if(_bbHistTab==='TRANSFER') items = items.filter(h=>h.type==='TRANSFER'||h.type==='TRANSFER_OUT'||h.type==='TRANSFER_IN');
     else items = items.filter(h=>h.type===_bbHistTab);
   }
   const list = document.getElementById('bbHistList');
@@ -3508,7 +3509,7 @@ function bbRenderHist(){
     const stCol = ok ? 'var(--green)' : rej ? '#f6465d' : 'var(--orange)';
     const time = h.date || (h.ts? new Date(h.ts).toLocaleString('en-IN',{hour12:false}).replace(',',''): '');
     const coin = h.coin || 'USDT';
-    const sign = isWit ? '-' : '+';
+    const sign = (isWit||h.type==='TRANSFER_OUT') ? '-' : '+';
     return `<div class="bb-hitem" onclick="bbShowHistDetail(window._bbHistView[${idx}])"><div><div class="hl">${coin}</div><div class="hs">${time}</div></div>
       <div class="hr"><div class="ha">${sign}${formatAmount(h.amt,coin)}</div><div class="hst" style="color:${stCol}">${stLbl}</div></div></div>`;
   }).join('');
@@ -3571,6 +3572,7 @@ function bbGetLockedUsd(h){
 }
 function bbShowHistDetail(h){
   if(!h) return;
+  if((h.type==='TRANSFER_OUT'||h.type==='TRANSFER_IN') && typeof window.xfShow==='function') return window.xfShow(h);
   const isWit = h.type==='WITHDRAW';
   const ok = (h.status==='SUCCESS'||h.status==='APPROVED'||h.status==='COMPLETED'||h.status==='Succeeded');
   const rej = (h.status==='REJECTED'||h.status==='FAILED'||h.status==='CANCELLED');
@@ -5892,7 +5894,8 @@ function txhDateChanged(side){
 function renderTxHistory(){
   const list = document.getElementById('bbTxHList'); if(!list) return;
   let items = _txhItems();
-  if(_txhTab !== 'ALL') items = items.filter(h=> h.type===_txhTab);
+  if(_txhTab === 'INAPP') items = items.filter(h=> h.type==='TRANSFER_OUT'||h.type==='TRANSFER_IN');
+  else if(_txhTab !== 'ALL') items = items.filter(h=> h.type===_txhTab);
   const fromV = (document.getElementById('txhFrom')||{}).value || '';
   const toV = (document.getElementById('txhTo')||{}).value || '';
   const stV = (document.getElementById('txhStatus')||{}).value || 'ALL';
@@ -5911,14 +5914,15 @@ function renderTxHistory(){
   }
   window._txhView = items;
   list.innerHTML = items.map((h,idx)=>{
-    const isWit = h.type==='WITHDRAW';
+    const xIn = h.type==='TRANSFER_IN', xOut = h.type==='TRANSFER_OUT';
+    const isWit = h.type==='WITHDRAW' || xOut;
     const ok = (h.status==='SUCCESS'||h.status==='APPROVED'||h.status==='COMPLETED'||h.status==='Succeeded');
     const rej = (h.status==='REJECTED'||h.status==='FAILED'||h.status==='CANCELLED');
-    const stLbl = ok ? ('• '+(isWit?'Withdrawal Completed':'Deposit Completed')) : rej ? '• Rejected' : '• Pending';
+    const stLbl = ok ? ('• '+(xOut?'Sent (In-App)':xIn?'Received (In-App)':isWit?'Withdrawal Completed':'Deposit Completed')) : rej ? '• Rejected' : '• Pending';
     const stCol = ok ? 'var(--green)' : rej ? '#f6465d' : 'var(--orange)';
     const time = h.date || (h.ts? new Date(h.ts).toLocaleString('en-IN',{hour12:false}).replace(',',''): '');
     const coin = h.coin || 'USDT';
-    const ttl = _txhTab==='ALL' ? `${isWit?'Withdraw':'Deposit'} · ${coin}` : coin;
+    const ttl = (xIn||xOut) ? `${xOut?'In-App Send':'In-App Receive'} · ${coin}` : _txhTab==='ALL' ? `${isWit?'Withdraw':'Deposit'} · ${coin}` : coin;
     return `<div class="bb-hitem" onclick="bbShowHistDetail(window._txhView[${idx}])">
       <div><div class="hl">${ttl}</div><div class="hs">${time}</div></div>
       <div class="hr"><div class="ha" style="color:${isWit?'#f6465d':'var(--green)'}">${isWit?'-':'+'}${formatAmount(h.amt,coin)} ${coin}</div><div class="hst" style="color:${stCol}">${stLbl}</div></div></div>`;
@@ -14546,4 +14550,228 @@ body.light #bxPromoCount{background:#e4e7ec;color:#121214}
  var n=0;(function t(){if(!init()&&n++<60)setTimeout(t,150)})();
 })();
 </script>
+<!-- ============ IN-APP TRANSFER (UID → UID, no admin approval) ============ -->
+<style>
+#xfChooseBg{position:fixed;inset:0;background:rgba(0,0,0,.6);z-index:99990;display:none}
+#xfChooseBg.show{display:block}
+#xfChoose{position:fixed;left:0;right:0;bottom:0;z-index:99991;background:#121212;border-radius:18px 18px 0 0;padding:10px 16px 26px;transform:translateY(105%);transition:transform .25s ease;max-width:560px;margin:0 auto;color:#fff}
+#xfChoose.show{transform:none}
+#xfChoose .xg{width:38px;height:4px;border-radius:4px;background:#333;margin:0 auto 14px}
+#xfChoose h3{font-size:17px;font-weight:800;margin:0 0 14px;display:flex;justify-content:space-between;align-items:center}
+.xf-opt{display:flex;align-items:center;gap:14px;padding:15px 14px;border:1px solid #232323;border-radius:14px;margin-bottom:10px;background:#181818;cursor:pointer}
+.xf-opt:active{background:#202020}
+.xf-opt .xi{width:42px;height:42px;border-radius:12px;display:flex;align-items:center;justify-content:center;font-size:17px;flex-shrink:0}
+.xf-opt .xt{font-weight:700;font-size:15px}.xf-opt .xd{font-size:12px;color:#8a8a8a;margin-top:3px;line-height:1.4}
+.xf-badge{font-size:10px;font-weight:800;background:rgba(14,203,129,.15);color:#0ecb81;padding:2px 7px;border-radius:20px;margin-left:6px;vertical-align:middle}
+.xf-card{background:#161616;border:1px solid #222;border-radius:14px;padding:14px;margin:12px 16px}
+.xf-lbl{font-size:12px;color:#8a8a8a;margin-bottom:8px;display:flex;justify-content:space-between}
+.xf-inp{display:flex;align-items:center;background:#0d0d0d;border:1px solid #262626;border-radius:10px;padding:0 12px}
+.xf-inp input{flex:1;background:transparent;border:0;color:#fff;font-size:15px;padding:13px 0;outline:none;min-width:0;font-family:inherit}
+.xf-inp button{background:none;border:0;color:var(--orange,#f7a600);font-weight:800;font-size:12px;cursor:pointer}
+.xf-rcp{font-size:12px;margin-top:8px;min-height:16px}
+.xf-sum .r{display:flex;justify-content:space-between;font-size:13px;padding:5px 0;color:#9a9a9a}.xf-sum .r b{color:#fff}
+.xf-btn{display:block;width:calc(100% - 32px);margin:16px;background:var(--orange,#f7a600);color:#000;border:0;border-radius:26px;padding:14px;font-weight:800;font-size:15px;cursor:pointer}
+.xf-btn:disabled{opacity:.5}
+.xf-tabs{display:flex;gap:6px;padding:10px 16px}
+.xf-tabs span{padding:7px 14px;border-radius:20px;font-size:13px;background:#171717;color:#9a9a9a;cursor:pointer}
+.xf-tabs span.on{background:#2a2a2a;color:#fff;font-weight:700}
+.xf-row{display:flex;align-items:center;gap:12px;padding:14px 16px;border-bottom:1px solid #161616;cursor:pointer}
+.xf-row .ic{width:38px;height:38px;border-radius:50%;display:flex;align-items:center;justify-content:center;flex-shrink:0}
+.xf-row .ic.out{background:rgba(246,70,93,.12);color:#f6465d}.xf-row .ic.in{background:rgba(14,203,129,.12);color:#0ecb81}
+.xf-row .m{flex:1;min-width:0}.xf-row .t{font-size:14px;font-weight:700}.xf-row .s{font-size:11px;color:#777;margin-top:3px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.xf-row .a{text-align:right}.xf-row .a b{font-size:14px}.xf-row .a div{font-size:11px;margin-top:3px}
+.xf-tag{font-size:9px;font-weight:800;background:#222;color:#bbb;padding:2px 6px;border-radius:4px;margin-left:6px;vertical-align:middle}
+.xf-res{text-align:center;padding:34px 20px 10px}
+.xf-res .big{width:70px;height:70px;border-radius:50%;margin:0 auto 14px;display:flex;align-items:center;justify-content:center;font-size:30px}
+.xf-kv{display:flex;justify-content:space-between;gap:12px;padding:10px 0;border-bottom:1px solid #1c1c1c;font-size:13px}.xf-kv span:first-child{color:#8a8a8a}.xf-kv span:last-child{text-align:right;word-break:break-all}
+</style>
+
+<div id="xfChooseBg" onclick="xfCloseChooser()"></div>
+<div id="xfChoose" role="dialog" aria-label="Withdraw method">
+  <div class="xg"></div>
+  <h3>Withdraw <i class="fas fa-times" style="cursor:pointer;color:#888" onclick="xfCloseChooser()"></i></h3>
+  <div class="xf-opt" onclick="xfCloseChooser();xfOnChain()">
+    <div class="xi" style="background:rgba(247,166,0,.12);color:var(--orange,#f7a600)"><i class="fas fa-link"></i></div>
+    <div style="flex:1"><div class="xt">On-Chain Withdraw</div><div class="xd">Send crypto to an external wallet address (BEP-20, TRC-20…)</div></div>
+    <i class="fas fa-chevron-right" style="color:#555"></i>
+  </div>
+  <div class="xf-opt" onclick="xfCloseChooser();xfOpenSend()">
+    <div class="xi" style="background:rgba(14,203,129,.12);color:#0ecb81"><i class="fas fa-user-group"></i></div>
+    <div style="flex:1"><div class="xt">In-App Withdraw <span class="xf-badge">INSTANT · 0 FEE</span></div><div class="xd">Send USDT to another BIEXC user by UID</div></div>
+    <i class="fas fa-chevron-right" style="color:#555"></i>
+  </div>
+  <div style="text-align:center;margin-top:6px"><span style="font-size:13px;color:var(--orange,#f7a600);cursor:pointer" onclick="xfCloseChooser();xfOpenHist()"><i class="fas fa-clock-rotate-left"></i> In-App transfer history</span></div>
+</div>
+
+<!-- Send screen -->
+<div class="bb-screen" id="xfSend">
+  <div class="bb-hdr"><button class="bb-back" onclick="bbClose('xfSend')"><i class="fas fa-arrow-left"></i></button><div class="bb-ttl">In-App Withdraw</div><button class="bb-back" onclick="xfOpenHist()" aria-label="History"><i class="fas fa-clock-rotate-left"></i></button></div>
+  <div class="bb-body">
+    <div class="xf-card">
+      <div class="xf-lbl"><span>Recipient BIEXC UID</span><span id="xfMyUid" style="color:#666"></span></div>
+      <div class="xf-inp"><input id="xfTo" placeholder="Enter receiver's UID" autocomplete="off" autocapitalize="characters" oninput="xfToChanged()"><button onclick="xfPaste()">PASTE</button></div>
+      <div class="xf-rcp" id="xfRcp"></div>
+    </div>
+    <div class="xf-card">
+      <div class="xf-lbl"><span>Amount (USDT)</span><span>Available: <b id="xfAvail" style="color:#fff">0</b> USDT</span></div>
+      <div class="xf-inp"><input id="xfAmt" type="number" step="any" inputmode="decimal" placeholder="Min. 1 USDT" oninput="xfCalc()"><button onclick="xfMax()">MAX</button></div>
+      <div class="xf-inp" style="margin-top:10px"><input id="xfNote" maxlength="80" placeholder="Note (optional)"></div>
+    </div>
+    <div class="xf-card xf-sum">
+      <div class="r"><span>Network fee</span><b style="color:#0ecb81">0 USDT</b></div>
+      <div class="r"><span>Arrival</span><b>Instant</b></div>
+      <div class="r"><span>Receiver gets</span><b id="xfGets">0 USDT</b></div>
+    </div>
+    <div style="font-size:11px;color:#777;padding:0 18px;line-height:1.5"><i class="fas fa-circle-info"></i> In-app transfers are instant and cannot be reversed. Double-check the UID before sending.</div>
+    <button class="xf-btn" id="xfGo" onclick="xfSubmit()">Send</button>
+  </div>
+</div>
+
+<!-- Result / detail screen -->
+<div class="bb-screen" id="xfDtl">
+  <div class="bb-hdr"><button class="bb-back" onclick="bbClose('xfDtl')"><i class="fas fa-arrow-left"></i></button><div class="bb-ttl" id="xfDtlTtl">Transfer Details</div><span style="width:24px"></span></div>
+  <div class="bb-body" id="xfDtlBody"></div>
+</div>
+
+<!-- History screen -->
+<div class="bb-screen" id="xfHist">
+  <div class="bb-hdr"><button class="bb-back" onclick="bbClose('xfHist')"><i class="fas fa-arrow-left"></i></button><div class="bb-ttl">In-App Transfer History</div><span style="width:24px"></span></div>
+  <div class="bb-body">
+    <div class="xf-tabs" id="xfTabs"><span class="on" data-k="ALL">All</span><span data-k="OUT">Sent</span><span data-k="IN">Received</span></div>
+    <div id="xfList"></div>
+  </div>
+</div>
+
+<script>
+(function(){
+  var MIN=1, tab='ALL', rows=[], unsub=null, lookTok=0;
+  function fb(){return window._fb}
+  function me(){var f=fb();return f&&f.auth&&f.auth.currentUser?f.auth.currentUser.uid:null}
+  function $(i){return document.getElementById(i)}
+  function esc(s){return String(s==null?'':s).replace(/[&<>"']/g,function(c){return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]})}
+  function fmt(n){n=Number(n)||0;return n.toLocaleString('en-US',{maximumFractionDigits:6})}
+  function t(ts){return ts?new Date(ts).toLocaleString('en-IN',{hour12:false}).replace(',',''):''}
+  function msg(m){try{window.toast(m)}catch(e){alert(m)}}
+  function avail(){try{return window.WalletCore?WalletCore.withdrawAvailable('USDT'):(window.getBal?getBal('USDT'):0)}catch(e){return 0}}
+  var _myUid='';
+  async function loadMyUid(){var f=fb(),u=me();if(!f||!u)return'';try{var s=await f.get(f.ref(f.db,'users/'+u+'/uid'));_myUid=String(s.val()||'').toUpperCase()}catch(e){}return _myUid}
+
+  window.xfCloseChooser=function(){$('xfChoose').classList.remove('show');$('xfChooseBg').classList.remove('show')};
+  window.xfOpenChooser=function(){$('xfChooseBg').classList.add('show');$('xfChoose').classList.add('show')};
+  window.xfOnChain=function(){ if(typeof window.bbStartWithdraw==='function') window.bbStartWithdraw(); };
+  var origOpenWithdraw=window.openWithdraw;
+  window.openWithdraw=function(){ if(typeof needLogin==='function'&&!needLogin())return; xfOpenChooser(); };
+  // Keep the withdraw sheet's first option pointing at the new chooser too.
+  try{var rowsWd=document.querySelectorAll('#wd-sheet .sheet-row');if(rowsWd[0]){rowsWd[0].setAttribute('onclick',"closeSheet('wd');xfOpenChooser()");var d=rowsWd[0].querySelector('.srd');if(d)d.textContent='On-chain withdrawal | In-app transfer by BIEXC UID'}}catch(e){}
+
+  window.xfOpenSend=async function(){
+    if(typeof needLogin==='function'&&!needLogin())return;
+    $('xfTo').value='';$('xfAmt').value='';$('xfNote').value='';$('xfRcp').innerHTML='';xfCalc();
+    try{if(window.WalletCore&&WalletCore.refresh)await WalletCore.refresh()}catch(e){}
+    $('xfAvail').textContent=fmt(avail());
+    loadMyUid().then(function(u){$('xfMyUid').textContent=u?('Your UID: '+u):''});
+    bbOpen('xfSend');
+  };
+  window.xfPaste=async function(){try{$('xfTo').value=(await navigator.clipboard.readText()).trim();xfToChanged()}catch(e){msg('Paste not allowed — type the UID')}};
+  window.xfMax=function(){$('xfAmt').value=Math.max(0,Math.floor(avail()*1e6)/1e6);xfCalc()};
+  window.xfCalc=function(){var a=Number($('xfAmt').value)||0;$('xfGets').textContent=fmt(a)+' USDT'};
+  window.xfToChanged=function(){
+    var v=$('xfTo').value.trim().toUpperCase(),box=$('xfRcp'),tok=++lookTok;
+    if(!v){box.innerHTML='';return}
+    if(_myUid&&v===_myUid){box.innerHTML='<span style="color:#f6465d">You cannot send to your own UID</span>';return}
+    if(!/^[A-Z0-9]{4,40}$/.test(v)){box.innerHTML='<span style="color:#f6465d">UID should be letters and numbers only</span>';return}
+    box.innerHTML='<span style="color:#777">Checking…</span>';
+    setTimeout(async function(){
+      if(tok!==lookTok)return;var f=fb();
+      try{var s=await f.get(f.ref(f.db,'uidIndex/'+v));if(tok!==lookTok)return;
+        box.innerHTML=s.exists()?'<span style="color:#0ecb81"><i class="fas fa-circle-check"></i> BIEXC user found</span>':'<span style="color:#f6465d"><i class="fas fa-circle-xmark"></i> No user with this UID</span>';
+      }catch(e){if(tok===lookTok)box.innerHTML='<span style="color:#777">UID will be verified when you send</span>'}
+    },350);
+  };
+
+  window.xfSubmit=async function(){
+    var btn=$('xfGo');if(btn.disabled)return;
+    var f=fb(),u=me();if(!f||!u)return msg('Please sign in first');
+    var to=$('xfTo').value.trim().toUpperCase(),amt=Math.round((Number($('xfAmt').value)||0)*1e8)/1e8,note=$('xfNote').value.trim().slice(0,80);
+    if(!/^[A-Z0-9]{4,40}$/.test(to))return msg('Enter a valid UID');
+    if(!_myUid)await loadMyUid();
+    if(to===_myUid)return msg('You cannot send to yourself');
+    if(!(amt>=MIN))return msg('Minimum transfer is '+MIN+' USDT');
+    if(amt>avail()+1e-9)return msg('Insufficient balance');
+    if(!confirm('Send '+fmt(amt)+' USDT to UID '+to+'?\nThis cannot be reversed.'))return;
+    btn.disabled=true;btn.textContent='Sending…';
+    var id=Date.now()+'_'+Math.random().toString(36).slice(2,8),cbId='xfer_'+id,hid='h_xout_'+cbId,ts=Date.now();
+    var req={cbId:cbId,hid:hid,toUid:to,amt:amt,coin:'USDT',note:note,ts:ts};
+    try{
+      var tx=await f.runTransaction(f.ref(f.db,'users/'+u),function(cur){
+        if(!cur)return cur;
+        var pr=Object.assign({},cur.pendingReqs||{});pr.xfer=Object.assign({},pr.xfer||{});pr.xfer[cbId]=req;
+        var h=Object.assign({},cur.history||{});h[hid]={hid:hid,cbId:cbId,type:'TRANSFER_OUT',mode:'INAPP',coin:'USDT',amt:amt,toUid:to,note:note,status:'PENDING',ts:ts};
+        return Object.assign({},cur,{pendingReqs:pr,history:h});
+      });
+      if(!tx||!tx.committed)throw new Error('Could not submit, please retry');
+      var row=await waitDone(u,hid,25000);
+      try{if(window.WalletCore&&WalletCore.refresh)await WalletCore.refresh()}catch(e){}
+      try{if(window.bbLoadHistFromFb)bbLoadHistFromFb()}catch(e){}
+      bbClose('xfSend');xfShow(row||{hid:hid,type:'TRANSFER_OUT',coin:'USDT',amt:amt,toUid:to,note:note,status:'PENDING',ts:ts});
+    }catch(e){msg(e.message||'Transfer failed')}
+    finally{btn.disabled=false;btn.textContent='Send'}
+  };
+  function waitDone(u,hid,ms){
+    return new Promise(function(res){var f=fb(),done=false,off=null,last=null;
+      var r=f.ref(f.db,'users/'+u+'/history/'+hid);
+      var timer=setTimeout(function(){fin(last)},ms);
+      function fin(v){if(done)return;done=true;clearTimeout(timer);try{off&&off()}catch(e){}res(v)}
+      off=f.onValue(r,function(s){var v=s.val();last=v;if(v&&v.status&&v.status!=='PENDING')fin(v)});
+    });
+  }
+
+  function isOut(h){return h.type==='TRANSFER_OUT'}
+  function stOf(h){var s=h.status||'PENDING';return s==='COMPLETED'?{l:isOut(h)?'Sent':'Received',c:'#0ecb81',i:'fa-circle-check'}:(s==='REJECTED'||s==='FAILED')?{l:'Failed',c:'#f6465d',i:'fa-circle-xmark'}:{l:'Processing',c:'var(--orange,#f7a600)',i:'fa-clock'}}
+  window.xfShow=function(h){
+    var o=isOut(h),st=stOf(h);
+    $('xfDtlTtl').textContent=o?'Send Details':'Receive Details';
+    $('xfDtlBody').innerHTML='<div class="xf-res"><div class="big" style="background:'+(st.c==='#0ecb81'?'rgba(14,203,129,.12)':st.c==='#f6465d'?'rgba(246,70,93,.12)':'rgba(247,166,0,.12)')+';color:'+st.c+'"><i class="fas '+st.i+'"></i></div>'+
+      '<div style="font-size:26px;font-weight:800;color:'+(o?'#fff':'#0ecb81')+'">'+(o?'-':'+')+fmt(h.amt)+' <span style="font-size:15px">'+esc(h.coin||'USDT')+'</span></div>'+
+      '<div style="color:'+st.c+';font-weight:700;margin-top:8px">'+st.l+'</div>'+(h.reason?'<div style="color:#f6465d;font-size:12px;margin-top:6px">'+esc(h.reason)+'</div>':'')+'</div>'+
+      '<div class="xf-card">'+
+      '<div class="xf-kv"><span>Type</span><span>In-App '+(o?'Withdraw (Send)':'Receive')+'</span></div>'+
+      '<div class="xf-kv"><span>'+(o?'To UID':'From UID')+'</span><span>'+esc(o?h.toUid:h.fromUid)+' <i class="far fa-copy" style="color:#888;cursor:pointer" onclick="copyText&&copyText(\''+esc(o?h.toUid:h.fromUid)+'\')"></i></span></div>'+
+      ((o?h.toName:h.fromName)?'<div class="xf-kv"><span>Name</span><span>'+esc(o?h.toName:h.fromName)+'</span></div>':'')+
+      '<div class="xf-kv"><span>Fee</span><span>0 USDT</span></div>'+
+      (h.note?'<div class="xf-kv"><span>Note</span><span>'+esc(h.note)+'</span></div>':'')+
+      '<div class="xf-kv"><span>Time</span><span>'+t(h.ts)+'</span></div>'+
+      '<div class="xf-kv" style="border:0"><span>Transfer ID</span><span style="font-size:11px">'+esc(h.cbId||h.hid||'')+'</span></div></div>'+
+      (st.l==='Processing'?'<div style="text-align:center;font-size:12px;color:#777">Usually completes in a few seconds. Check history for the final status.</div>':'');
+    bbOpen('xfDtl');
+  };
+
+  function render(){
+    var list=$('xfList');if(!list)return;
+    var items=rows.filter(function(h){return tab==='ALL'||(tab==='OUT'?isOut(h):!isOut(h))});
+    if(!items.length){list.innerHTML='<div style="text-align:center;color:#666;padding:60px 20px"><i class="fas fa-right-left" style="font-size:26px;opacity:.4;display:block;margin-bottom:10px"></i>No '+(tab==='OUT'?'sent':tab==='IN'?'received':'')+' in-app transfers yet</div>';return}
+    window._xfView=items;
+    list.innerHTML=items.map(function(h,i){var o=isOut(h),st=stOf(h);
+      return '<div class="xf-row" onclick="xfShow(window._xfView['+i+'])"><div class="ic '+(o?'out':'in')+'"><i class="fas fa-arrow-'+(o?'up':'down')+'"></i></div>'+
+        '<div class="m"><div class="t">'+(o?'Sent':'Received')+'<span class="xf-tag">IN-APP</span></div><div class="s">'+(o?'To UID ':'From UID ')+esc(o?h.toUid:h.fromUid)+' · '+t(h.ts)+'</div></div>'+
+        '<div class="a"><b style="color:'+(o?'#f6465d':'#0ecb81')+'">'+(o?'-':'+')+fmt(h.amt)+' USDT</b><div style="color:'+st.c+'">'+st.l+'</div></div></div>';
+    }).join('');
+  }
+  window.xfOpenHist=function(){
+    if(typeof needLogin==='function'&&!needLogin())return;
+    var f=fb(),u=me();if(!f||!u)return;
+    $('xfList').innerHTML='<div style="text-align:center;color:#666;padding:40px">Loading…</div>';
+    bbOpen('xfHist');
+    try{unsub&&unsub()}catch(e){}
+    unsub=f.onValue(f.ref(f.db,'users/'+u+'/history'),function(s){var v=s.val()||{};
+      rows=Object.values(v).filter(function(h){return h&&(h.type==='TRANSFER_OUT'||h.type==='TRANSFER_IN')}).sort(function(a,b){return (b.ts||0)-(a.ts||0)});render()});
+  };
+  document.addEventListener('click',function(e){var s=e.target.closest('#xfTabs span');if(!s)return;tab=s.dataset.k;document.querySelectorAll('#xfTabs span').forEach(function(x){x.classList.toggle('on',x===s)});render()});
+
+  // Re-apply after other scripts that wrap openWithdraw on load.
+  function keep(){if(!window.openWithdraw||!window.openWithdraw.__xf){var w=function(){if(typeof needLogin==='function'&&!needLogin())return;xfOpenChooser()};w.__xf=1;w.__kx=1;window.openWithdraw=w}}
+  keep();window.addEventListener('load',function(){keep();setTimeout(keep,3000)});
+})();
+</script>
+
 </body>
