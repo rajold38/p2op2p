@@ -13415,13 +13415,22 @@ body.light #bxSupCf .c{background:#fff;color:#121417}
   }
 
   /* ---------- data ---------- */
+  /* Message order: Firebase push keys are stamped by the server clock on both
+     sides, so sorting by key keeps the real send order even when the phone's
+     clock and the server's clock disagree. Keys that are not push keys fall
+     back to the old timestamp order. */
+  function supOrd(a,b){
+    var ka=(a&&a._k)||'',kb=(b&&b._k)||'';
+    if(ka&&kb&&ka.charAt(0)==='-'&&kb.charAt(0)==='-')return ka<kb?-1:(ka>kb?1:0);
+    return ((a&&a.ts)||0)-((b&&b.ts)||0);
+  }
   function subscribe(){
     if(S.unsub){try{S.unsub()}catch(e){}S.unsub=null}
     var subFuid=S.fuid;
     S.unsub=F().onValue(R(),function(snap){
       if(!subFuid||subFuid!==S.fuid||subFuid!==fuidNow())return;
       var v=snap.val()||{};S.meta=v.meta||{};window.__bxSupMeta=S.meta;var m=v.msgs||{};
-      S.msgs=Object.keys(m).map(function(k){var x=m[k]||{};x._k=k;return x}).sort(function(a,b){return (a.ts||0)-(b.ts||0)});
+      S.msgs=Object.keys(m).map(function(k){var x=m[k]||{};x._k=k;return x}).sort(supOrd);
       if(S.open)render();
     });
   }
