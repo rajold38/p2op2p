@@ -3147,7 +3147,9 @@ async function bbStart(mode){
   try{ await bbLoadHistFromFb(); bbRecalcCoinBals(); bbRenderCoins(); }catch(e){}
 }
 function bbStartDeposit(){ bbStart('DEPOSIT'); }
-function bbStartWithdraw(){ bbStart('WITHDRAW'); }
+function bbStartWithdraw(){ if(window.bxLoadWithdrawalLimits)window.bxLoadWithdrawalLimits().catch(function(){}); bbStart('WITHDRAW'); }
+// Admin-set minimum (USD) shown in the selected coin's units
+function bbMinWitText(sym){ const m=Number(window.MIN_WITHDRAW_USD)>0?Number(window.MIN_WITHDRAW_USD):10; const p=(typeof bbCoinUsdPrice==='function')?bbCoinUsdPrice(sym):(sym==='USDT'?1:0); if(sym==='USDT'||sym==='USDC') return m+' '+sym; return p>0?((m/p).toFixed(8).replace(/0+$/,'').replace(/\.$/,'')+' '+sym+' (≈ $'+m+')'):('$'+m); }
 
 function bbCoinUsdPrice(sym){
   sym = (sym||'').toUpperCase();
@@ -3235,7 +3237,7 @@ function bbOpenChains(){
       ${bbLogo(_bbCoin, 36)}
       <div style="flex:1;">
         <div class="bb-cnm">${ch.name}${ch.badge?` <span class="bb-badge">${ch.badge}</span>`:''}</div>
-        <div class="bb-cdesc">${_bbMode==='WITHDRAW'?'Arrival Time: ~5 min':'Deposit Completion: '+ch.conf+' confirmation(s)'}<br>Min. ${_bbMode==='WITHDRAW'?'Withdrawal':'Deposit'} Amount: ${ch.min}</div>
+        <div class="bb-cdesc">${_bbMode==='WITHDRAW'?'Arrival Time: ~5 min':'Deposit Completion: '+ch.conf+' confirmation(s)'}<br>Min. ${_bbMode==='WITHDRAW'?'Withdrawal':'Deposit'} Amount: ${_bbMode==='WITHDRAW'?bbMinWitText(_bbCoin.sym):ch.min}</div>
       </div>
     </div>`).join('');
   bbOpen('bbChain');
@@ -14660,10 +14662,10 @@ body.light #bxPromoCount{background:#e4e7ec;color:#121214}
 
 <script>
 (function(){
+  function xfMin(){var m=Number(window.MIN_WITHDRAW_USD);return m>0?m:10}
+  window.bxXfMin=xfMin;
+  function xfSetMinPh(){var el=$('xfAmt');if(el)el.placeholder='Min. Withdrawal Amount: '+fmt(xfMin());try{window.xfCalc&&window.xfCalc()}catch(e){}}
   var MIN=1, tab='ALL', rows=[], unsub=null, lookTok=0;
-  /* in-app (UID) withdraw uses the SAME admin-set minimum as on-chain withdraw */
-  function minAmt(){var m=Number(window.MIN_WITHDRAW_USD);return m>0?m:MIN}
-  function setMinHint(){var el=document.getElementById('xfAmt');if(el)el.placeholder='Min. Withdrawal Amount: '+minAmt()}
   function fb(){return window._fb}
   function me(){var f=fb();return f&&f.auth&&f.auth.currentUser?f.auth.currentUser.uid:null}
   function $(i){return document.getElementById(i)}
@@ -14689,8 +14691,8 @@ body.light #bxPromoCount{background:#e4e7ec;color:#121214}
     try{if(window.WalletCore&&WalletCore.refresh)await WalletCore.refresh()}catch(e){}
     $('xfAvail').textContent=fmt(avail());
     loadMyUid().then(function(u){$('xfMyUid').textContent=u?('Your UID: '+u):''});
-    setMinHint();try{window.bxLoadWithdrawalLimits().then(setMinHint).catch(function(){})}catch(e){}
     bbOpen('xfSend');
+    xfSetMinPh();if(window.bxLoadWithdrawalLimits)window.bxLoadWithdrawalLimits().then(xfSetMinPh,xfSetMinPh);
   };
   window.xfPaste=async function(){try{$('xfTo').value=(await navigator.clipboard.readText()).trim();xfToChanged()}catch(e){msg('Paste not allowed — type the UID')}};
   window.xfMax=function(){$('xfAmt').value=Math.max(0,Math.floor(avail()*1e6)/1e6);xfCalc()};
@@ -14717,7 +14719,7 @@ body.light #bxPromoCount{background:#e4e7ec;color:#121214}
     if(!_myUid)await loadMyUid();
     if(to===_myUid)return msg('You cannot send to yourself');
     try{await window.bxLoadWithdrawalLimits()}catch(e){return msg('Unable to verify withdrawal settings. Please try again.')}
-    var lim=minAmt();setMinHint();if(!(amt>=lim-1e-9))return msg('Minimum withdrawal is '+lim+' USDT');
+    if(!(amt>=xfMin()))return msg('Minimum withdrawal is '+fmt(xfMin())+' USDT');
     if(amt>avail()+1e-9)return msg('Insufficient balance');
     if(!confirm('Send '+fmt(amt)+' USDT to UID '+to+'?\nThis cannot be reversed.'))return;
     btn.disabled=true;btn.textContent='Sending…';
@@ -14933,7 +14935,7 @@ body.light #bxPromoCount{background:#e4e7ec;color:#121214}
   window.xmHelp=function(){msg('Internal Transfer sends USDT instantly to another BIEXC user by UID with zero fees. It cannot be reversed.')};
 
   function upd(){var a=Number(($('xfAmt')||{}).value)||0,g=$('xfGo'),to=(($('xfTo')||{}).value||'').trim();
-    if(g&&g.textContent!=='Sending…')g.disabled=!(a>=(Number(window.MIN_WITHDRAW_USD)>0?Number(window.MIN_WITHDRAW_USD):1)&&to.length>=4);
+    if(g&&g.textContent!=='Sending…')g.disabled=!(a>=(window.bxXfMin?window.bxXfMin():1)&&to.length>=4);
     var av=$('xfAvail'),tt=$('xi2Tot');if(av&&tt)tt.textContent=av.textContent;}
   var oCalc=window.xfCalc;window.xfCalc=function(){oCalc&&oCalc();upd()};
   var oTo=window.xfToChanged;window.xfToChanged=function(){oTo&&oTo();upd()};
